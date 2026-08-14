@@ -407,6 +407,8 @@ interface LlmModelInfo {
   description?: string
   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
   inputModalities?: readonly ModelModality[]
+  /** Native tool-call support; absent means unknown. */
+  supportsTools?: boolean
 }
 ```
 
@@ -571,6 +573,43 @@ interface LlmModelDiscoveryRequest {
   apiKey?: string
   /** Caller cancellation; implementations must settle promptly after it aborts. */
   signal?: AbortSignal
+}
+```
+
+能力探测使用同一组草稿信息，但运行相互隔离的提供方请求，而不是列出模型。`supported` 与 `unsupported` 必须有提供方证据；鉴权、额度、限流、服务器、超时、传输和歧义失败保持 `unknown`。
+
+```ts type-equiv
+/** Reliable conclusion from one model-capability request. */
+type LlmCapabilityProbeStatus = 'supported' | 'unsupported' | 'unknown'
+```
+
+```ts type-equiv
+/** Result of one isolated capability request. */
+interface LlmCapabilityProbeResult {
+  /** Supported and unsupported require provider evidence; transient and ambiguous failures stay unknown. */
+  status: LlmCapabilityProbeStatus
+  /** Safe diagnostic for an unknown or unsupported result. */
+  message?: string
+}
+```
+
+```ts type-equiv
+/** Draft endpoint facts plus the exact model whose capabilities are tested. */
+interface LlmModelProbeRequest extends LlmModelDiscoveryRequest {
+  /** Exact model id sent in each probe request. */
+  model: string
+}
+```
+
+```ts type-equiv
+/** Independent text-generation, image-input, and tool-call probe conclusions. */
+interface LlmModelProbeResult {
+  /** Minimal plain-text generation result. */
+  text: LlmCapabilityProbeResult
+  /** Minimal inline-raster input result. */
+  image: LlmCapabilityProbeResult
+  /** Dummy schema result; the named tool is never executed. */
+  tools: LlmCapabilityProbeResult
 }
 ```
 
@@ -780,6 +819,26 @@ registerModelDiscovery( settingsNs: string, discover: (request: LlmModelDiscover
 async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, ): Promise<LlmDiscoveredModel[]>
 
 /**
+ * Offer isolated capability tests for model drafts owned by one settings
+ * namespace. The implementation must leave no session, settings, credential,
+ * or tool-execution state behind and must honor `request.signal`.
+ * @param settingsNs - namespace whose drafts this probe serves.
+ * @param probe - tests one exact draft model.
+ * @returns the disposer that withdraws the offer.
+ */
+registerModelProbe( settingsNs: string, probe: (request: LlmModelProbeRequest) => Promise<LlmModelProbeResult>, ): () => void
+
+/**
+ * Test text generation, image input, and tool calling for one draft model.
+ * Each result is independent: ambiguous or transient failures stay unknown,
+ * so callers can persist only provider-backed conclusions.
+ * @param settingsNs - namespace whose registered probe serves this draft.
+ * @param request - endpoint facts, one-shot credential, and exact model id.
+ * @returns detached independent capability conclusions.
+ */
+async probeModel(settingsNs: string, request: LlmModelProbeRequest): Promise<LlmModelProbeResult>
+
+/**
  * Resolve the retry policy captured when one provider route was registered.
  * @param provider - registered provider route to inspect.
  * @returns the provider-owned policy, with normal defaults already resolved.
@@ -841,7 +900,7 @@ async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<Prepared
 stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 ```
 
-Source: [`packages/llm/llm/src/index.ts:284`](../../packages/llm/llm/src/index.ts)
+Source: [`packages/llm/llm/src/index.ts:286`](../../packages/llm/llm/src/index.ts)
 
 <a id="llm-events"></a>
 
@@ -890,5 +949,5 @@ Waterfall around every streaming model call (retry, replay, routing). Bound to t
 'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
 ```
 
-Source: [`packages/llm/llm/src/index.ts:64`](../../packages/llm/llm/src/index.ts)
+Source: [`packages/llm/llm/src/index.ts:66`](../../packages/llm/llm/src/index.ts)
 <!-- END GENERATED cordis-surface -->

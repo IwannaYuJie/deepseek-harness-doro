@@ -673,6 +673,68 @@ describe('llm domain', () => {
   })
 })
 
+describe('llm.probeModel', () => {
+  it('forwards one draft without storing or returning its credential', async () => {
+    const ctx = await harness()
+    let seen: unknown
+    ctx.llm.registerModelProbe('llm-pi-ai', (probe) => {
+      seen = probe
+      return Promise.resolve({
+        text: { status: 'supported' },
+        image: { status: 'supported' },
+        tools: { status: 'unknown', message: 'provider returned no dummy tool call' },
+      })
+    })
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const value = expectOk(await api.llm.probeModel(request({
+      settingsNs: 'llm-pi-ai',
+      model: 'acme-large',
+      baseURL: 'https://gateway.acme.example/v1',
+      api: 'openai-completions',
+      apiKey: 'probe-key',
+    })))
+
+    expect(seen).toMatchObject({
+      model: 'acme-large',
+      baseURL: 'https://gateway.acme.example/v1',
+      api: 'openai-completions',
+      apiKey: 'probe-key',
+    })
+    expect(value).toEqual({
+      text: { status: 'supported' },
+      image: { status: 'supported' },
+      tools: { status: 'unknown', message: 'provider returned no dummy tool call' },
+    })
+    expect(JSON.stringify(value)).not.toContain('probe-key')
+    expect(expectOk(await api.settings.describe(request({}))).namespaces.map(view => view.ns))
+      .not.toContain('llm-pi-ai')
+  })
+
+  it('redacts the credential when the registered probe fails', async () => {
+    const ctx = await harness()
+    ctx.llm.registerModelProbe('llm-pi-ai', () => Promise.reject(new Error('provider unavailable')))
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const error = expectErr(await api.llm.probeModel(request({
+      settingsNs: 'llm-pi-ai',
+      model: 'acme-large',
+      baseURL: 'https://gateway.acme.example/v1',
+      apiKey: 'secret-probe-key',
+    })))
+
+    expect(error).toMatchObject({
+      code: 'model-probe-failed',
+      details: {
+        settingsNs: 'llm-pi-ai',
+        model: 'acme-large',
+        baseURL: 'https://gateway.acme.example/v1',
+      },
+    })
+    expect(JSON.stringify(error)).not.toContain('secret-probe-key')
+  })
+})
+
 describe('llm.discoverModels', () => {
   it('carries a draft to its namespace and returns candidates without storing anything', async () => {
     const ctx = await harness()

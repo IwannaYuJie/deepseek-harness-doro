@@ -28,7 +28,7 @@ afterEach(cleanup)
  */
 async function bench(options: { locale?: 'en' } = {}) {
   const runtime = await SlotTestRuntime.create()
-  runtime.provide('layout', { toggleSidebar: vi.fn() })
+  runtime.provide('layout', { toggleSidebar: vi.fn(), closeSidebar: vi.fn(), openDetails: vi.fn(), closeDetails: vi.fn() })
   const locale = new LocaleRuntime(runtime.ctx)
   if (options.locale === 'en') locale.setLocale('en')
   runtime.provide('locale', locale)

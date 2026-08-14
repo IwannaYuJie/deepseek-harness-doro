@@ -239,12 +239,16 @@ export class PiAiAdapter extends LlmAdapter {
     return Promise.resolve().then(() => {
       const snapshot = this.current()
       this.profileOf(snapshot, provider)
-      return snapshot.models.getModels(provider).map(model => ({
-        provider,
-        id: model.id,
-        name: model.name,
-        inputModalities: [...model.input],
-      }))
+      return snapshot.models.getModels(provider).map((model) => {
+        const supportsTools = snapshot.profiles.get(provider)?.configuredSupportsTools.get(model.id)
+        return {
+          provider,
+          id: model.id,
+          name: model.name,
+          inputModalities: [...model.input],
+          ...supportsTools === undefined ? {} : { supportsTools },
+        }
+      })
     })
   }
 
@@ -261,11 +265,13 @@ export class PiAiAdapter extends LlmAdapter {
       // Only a cap the deployment configured is a request default; the
       // catalog's `maxTokens` sizes the model and stops there.
       const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+      const supportsTools = profile.configuredSupportsTools.get(model)
       return {
         provider,
         id: model,
         name: resolvedModel.name,
         inputModalities: [...resolvedModel.input],
+        ...supportsTools === undefined ? {} : { supportsTools },
         context: { contextWindow: resolvedModel.contextWindow },
         ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
         ...reasoningInfo(resolvedModel, defaultLevel),
@@ -289,6 +295,9 @@ export class PiAiAdapter extends LlmAdapter {
       model,
       options.reasoningEffort ?? profile.reasoning,
     )
+    if ((options.tools?.length ?? 0) > 0 && profile.configuredSupportsTools.get(model.id) === false) {
+      throw new LlmError(`pi-ai model "${model.id}" does not support tool calling`, 'UNSUPPORTED_OPTION')
+    }
     const apiKey = await this.config.resolveApiKey(options.provider, profile)
 
     const consumer = new AbortController()

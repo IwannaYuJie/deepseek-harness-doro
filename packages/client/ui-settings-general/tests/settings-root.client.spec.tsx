@@ -201,6 +201,21 @@ describe('SettingsPanel navigation', () => {
     expect(screen.queryByTestId('section-general')).toBeNull()
   })
 
+  it('renders a mobile dropdown select with single settings.header slot and switches active section', () => {
+    const { renderSlot } = mount()
+    openPanel()
+    const select = screen.getByRole('combobox', { name: 'Settings Title' }) as HTMLSelectElement
+    expect(select).toBeTruthy()
+    expect(select.value).toBe('general')
+    // settings.header is rendered exactly once in the dialog tree
+    const headerCalls = renderSlot.mock.calls.filter(call => call[0] === 'settings.header')
+    expect(headerCalls.length).toBe(1)
+
+    fireEvent.change(select, { target: { value: 'models' } })
+    expect(screen.getByTestId('section-models')).toBeTruthy()
+    expect(screen.queryByTestId('section-general')).toBeNull()
+  })
+
   it('mounts onboarding steps in order and transfers ownership only on completion', () => {
     const { renderSlot } = mount()
     const first = renderSlot.mock.calls.find(call => call[0] === 'settings.onboarding')

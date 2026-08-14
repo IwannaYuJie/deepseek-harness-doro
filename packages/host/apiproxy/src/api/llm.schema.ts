@@ -44,8 +44,7 @@ export const discoveredModelViewSchema = z.object({
   maxTokens: z.number().int().positive().optional(),
 }) satisfies z.ZodType<Wire<DiscoveredModelView>>
 
-/** llm.discoverModels request payload. */
-export const llmDiscoverModelsRequestSchema = z.object({
+const llmInterrogationRequestFields = {
   settingsNs: z.string().min(1),
   provider: z.string().min(1).optional(),
   baseURL: z.string().min(1).optional(),
@@ -56,9 +55,33 @@ export const llmDiscoverModelsRequestSchema = z.object({
   // `subscribeEnvelopes()` observers can see — redacting that tap is a
   // configuration-plane-wide change, not this method's to make alone.
   apiKey: z.string().min(1).optional(),
-}) satisfies z.ZodType<Wire<RequestPayload<'llm.discoverModels'>>>
+}
+
+/** llm.discoverModels request payload. */
+export const llmDiscoverModelsRequestSchema = z.object(llmInterrogationRequestFields) satisfies z.ZodType<
+  Wire<RequestPayload<'llm.discoverModels'>>
+>
 
 /** llm.discoverModels response value. */
 export const llmDiscoverModelsValueSchema = z.object({
   models: z.array(discoveredModelViewSchema),
 }) satisfies z.ZodType<Wire<ResponseValue<'llm.discoverModels'>>>
+
+/** One independent capability-probe conclusion. */
+export const llmCapabilityProbeResultSchema = z.object({
+  status: z.enum(['supported', 'unsupported', 'unknown']),
+  message: z.string().optional(),
+})
+
+/** llm.probeModel request payload. */
+export const llmProbeModelRequestSchema = z.object({
+  ...llmInterrogationRequestFields,
+  model: z.string().min(1),
+}) satisfies z.ZodType<Wire<RequestPayload<'llm.probeModel'>>>
+
+/** llm.probeModel response value. */
+export const llmProbeModelValueSchema = z.object({
+  text: llmCapabilityProbeResultSchema,
+  image: llmCapabilityProbeResultSchema,
+  tools: llmCapabilityProbeResultSchema,
+}) satisfies z.ZodType<Wire<ResponseValue<'llm.probeModel'>>>

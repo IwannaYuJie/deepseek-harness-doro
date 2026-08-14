@@ -9,6 +9,7 @@
  */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
+import type { LlmCapabilityProbeResult } from '@deepseek-ai/dsh-llm/types'
 import type { ModelCatalogFailure, ModelProviderGroup } from './sessions.ts'
 
 /** Wire view of one configurable provider. */
@@ -74,6 +75,34 @@ export interface LlmApi {
     }>,
     signal?: AbortSignal,
   ): Promise<RpcResponse<{ models: DiscoveredModelView[] }>>
+
+  /**
+   * Run three minimal provider requests against one model still being drafted.
+   * The adapter returns independent text, image, and tool-call conclusions;
+   * transient or ambiguous failures remain unknown. The typed credential is
+   * used only for these requests and is never stored or returned.
+   */
+  probeModel(
+    request: RpcRequest<{
+      settingsNs: string
+      model: string
+      provider?: string
+      baseURL?: string
+      api?: string
+      apiKey?: string
+    }>,
+    signal?: AbortSignal,
+  ): Promise<RpcResponse<ModelProbeView>>
+}
+
+/** Wire view of one model-capability probe. */
+export interface ModelProbeView {
+  /** Plain-text generation conclusion. */
+  text: LlmCapabilityProbeResult
+  /** Inline-raster input conclusion. */
+  image: LlmCapabilityProbeResult
+  /** Dummy schema conclusion; no tool implementation executes. */
+  tools: LlmCapabilityProbeResult
 }
 
 /** Wire view of one model an interrogated endpoint advertises. */

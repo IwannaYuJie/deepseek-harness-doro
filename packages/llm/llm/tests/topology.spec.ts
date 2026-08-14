@@ -206,6 +206,75 @@ describe('configurable-provider directory', () => {
   })
 })
 
+describe('model probe registry', () => {
+  const result = {
+    text: { status: 'supported' as const },
+    image: { status: 'unknown' as const, message: 'ambiguous' },
+    tools: { status: 'unsupported' as const, message: 'not supported', extra: true },
+  }
+
+  it('offers one probe per settings namespace, detaches results, and disposes with its fiber', async () => {
+    const ctx = await setup()
+    const probe = vi.fn(() => Promise.resolve(result))
+
+    const dispose = ctx.llm.registerModelProbe('llm-example', probe)
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: 'known-route', model: 'model-1',
+    })).resolves.toEqual({
+      text: { status: 'supported' },
+      image: { status: 'unknown', message: 'ambiguous' },
+      tools: { status: 'unsupported', message: 'not supported' },
+    })
+    expect(probe).toHaveBeenCalledWith({ provider: 'known-route', model: 'model-1' })
+
+    dispose()
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: 'known-route', model: 'model-1',
+    })).rejects.toMatchObject({ code: 'NO_PROBE' })
+  })
+
+  it('rejects an unnamed namespace and a second registration without replacing the first', async () => {
+    const ctx = await setup()
+    const probe = () => Promise.resolve(result)
+
+    expect(() => ctx.llm.registerModelProbe('', probe)).toThrow(expect.objectContaining({ code: 'INVALID_PROBE' }))
+    ctx.llm.registerModelProbe('llm-example', probe)
+    expect(() => ctx.llm.registerModelProbe('llm-example', probe))
+      .toThrow(expect.objectContaining({ code: 'DUPLICATE_PROBE' }))
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: 'known-route', model: 'model-1',
+    })).resolves.toEqual({
+      text: { status: 'supported' },
+      image: { status: 'unknown', message: 'ambiguous' },
+      tools: { status: 'unsupported', message: 'not supported' },
+    })
+  })
+
+  it('refuses an unserved namespace, an empty model, and a draft with no endpoint', async () => {
+    const ctx = await setup()
+    ctx.llm.registerModelProbe('llm-example', () => Promise.resolve(result))
+
+    await expect(ctx.llm.probeModel('llm-absent', {
+      provider: 'known-route', model: 'model-1',
+    })).rejects.toMatchObject({ code: 'NO_PROBE' })
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: 'known-route', model: '',
+    })).rejects.toMatchObject({ code: 'INVALID_PROBE' })
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: '', baseURL: '', model: 'model-1',
+    })).rejects.toMatchObject({ code: 'INVALID_PROBE' })
+    await expect(ctx.llm.probeModel('llm-example', { model: 'model-1' }))
+      .rejects.toMatchObject({ code: 'INVALID_PROBE' })
+    await expect(ctx.llm.probeModel('llm-example', {
+      provider: 'known-route', model: 'model-1',
+    })).resolves.toEqual({
+      text: { status: 'supported' },
+      image: { status: 'unknown', message: 'ambiguous' },
+      tools: { status: 'unsupported', message: 'not supported' },
+    })
+  })
+})
+
 describe('model discovery registry', () => {
   it('offers one interrogation per settings namespace and disposes with its fiber', async () => {
     const ctx = await setup()

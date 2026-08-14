@@ -14,6 +14,8 @@ import type {
   LlmFailure,
   LlmModelContext,
   LlmModelDiscoveryRequest,
+  LlmModelProbeRequest,
+  LlmModelProbeResult,
   LlmModelInfo,
   LlmResolvedModelInfo,
   LlmProviderInfo,
@@ -288,6 +290,10 @@ export class LlmRuntime extends Service {
     string,
     (request: LlmModelDiscoveryRequest) => Promise<readonly LlmDiscoveredModel[]>
   >()
+  private probes = new Map<
+    string,
+    (request: LlmModelProbeRequest) => Promise<LlmModelProbeResult>
+  >()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
@@ -559,6 +565,60 @@ export class LlmRuntime extends Service {
   }
 
   /**
+   * Offer isolated capability tests for model drafts owned by one settings
+   * namespace. The implementation must leave no session, settings, credential,
+   * or tool-execution state behind and must honor `request.signal`.
+   * @param settingsNs - namespace whose drafts this probe serves.
+   * @param probe - tests one exact draft model.
+   * @returns the disposer that withdraws the offer.
+   */
+  registerModelProbe(
+    settingsNs: string,
+    probe: (request: LlmModelProbeRequest) => Promise<LlmModelProbeResult>,
+  ): () => void {
+    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
+      if (settingsNs.length === 0) {
+        throw new LlmError('model probing needs a non-empty settings namespace', 'INVALID_PROBE')
+      }
+      if (this.probes.has(settingsNs)) {
+        throw new LlmError(`model probing for "${settingsNs}" is already registered`, 'DUPLICATE_PROBE')
+      }
+      this.probes.set(settingsNs, probe)
+      yield () => {
+        this.probes.delete(settingsNs)
+      }
+    }.bind(this), 'llm.registerModelProbe()')
+    return () => void dispose()
+  }
+
+  /**
+   * Test text generation, image input, and tool calling for one draft model.
+   * Each result is independent: ambiguous or transient failures stay unknown,
+   * so callers can persist only provider-backed conclusions.
+   * @param settingsNs - namespace whose registered probe serves this draft.
+   * @param request - endpoint facts, one-shot credential, and exact model id.
+   * @returns detached independent capability conclusions.
+   */
+  async probeModel(settingsNs: string, request: LlmModelProbeRequest): Promise<LlmModelProbeResult> {
+    const probe = this.probes.get(settingsNs)
+    if (probe === undefined) throw new LlmError(`no model probe is registered for "${settingsNs}"`, 'NO_PROBE')
+    if (request.model.length === 0) throw new LlmError('model probing needs a non-empty model id', 'INVALID_PROBE')
+    if ((request.provider ?? '').length === 0 && (request.baseURL ?? '').length === 0) {
+      throw new LlmError('model probing needs a provider route or a baseURL', 'INVALID_PROBE')
+    }
+    const result = await probe(request)
+    const detach = (value: LlmModelProbeResult['text']): LlmModelProbeResult['text'] => ({
+      status: value.status,
+      ...value.message === undefined ? {} : { message: value.message },
+    })
+    return {
+      text: detach(result.text),
+      image: detach(result.image),
+      tools: detach(result.tools),
+    }
+  }
+
+  /**
    * Resolve the retry policy captured when one provider route was registered.
    * @param provider - registered provider route to inspect.
    * @returns the provider-owned policy, with normal defaults already resolved.
@@ -591,6 +651,7 @@ export class LlmRuntime extends Service {
         || typeof model.name !== 'string'
         || model.name.length === 0
         || (model.description !== undefined && typeof model.description !== 'string')
+        || (model.supportsTools !== undefined && typeof model.supportsTools !== 'boolean')
         || seen.has(model.id)
       ) {
         throw new LlmError(`adapter returned invalid or duplicate model metadata for provider "${provider}"`, 'INVALID_CATALOG')
@@ -603,6 +664,7 @@ export class LlmRuntime extends Service {
         name: model.name,
         ...model.description === undefined ? {} : { description: model.description },
         ...inputModalities === undefined ? {} : { inputModalities },
+        ...model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools },
       }
     })
   }
@@ -639,6 +701,7 @@ export class LlmRuntime extends Service {
       || typeof resolved.name !== 'string'
       || resolved.name.length === 0
       || (resolved.description !== undefined && typeof resolved.description !== 'string')
+      || (resolved.supportsTools !== undefined && typeof resolved.supportsTools !== 'boolean')
     ) {
       throw new LlmError(
         `adapter returned invalid exact model metadata for provider "${provider}" model "${model}"`,
@@ -669,6 +732,7 @@ export class LlmRuntime extends Service {
       name: resolved.name,
       ...resolved.description === undefined ? {} : { description: resolved.description },
       ...inputModalities === undefined ? {} : { inputModalities },
+      ...resolved.supportsTools === undefined ? {} : { supportsTools: resolved.supportsTools },
       ...context === undefined ? {} : { context: { contextWindow: context.contextWindow } },
       ...defaultMaxTokens === undefined ? {} : { defaultMaxTokens },
     }

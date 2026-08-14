@@ -1323,4 +1323,22 @@ describe('command launcher chrome and control seats', () => {
     const live = bench({ running: true, permissions })
     expect((live.view.getByLabelText(/^访问模式/) as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it('triggers native image picker and intakes chosen files', () => {
+    const addImages = vi.fn(() => null)
+    const { view, props } = bench({ addImages })
+    const fileInput = view.container.querySelector('input[type="file"]') as HTMLInputElement
+    expect(fileInput).not.toBeNull()
+    expect(fileInput.getAttribute('accept')).toBe('image/*')
+    expect(fileInput.getAttribute('multiple')).not.toBeNull()
+
+    const clickSpy = vi.spyOn(fileInput, 'click')
+    fireEvent.click(view.getByLabelText('添加图片'))
+    expect(clickSpy).toHaveBeenCalledOnce()
+
+    const testFile = new File(['fake-png'], 'shot.png', { type: 'image/png' })
+    fireEvent.change(fileInput, { target: { files: [testFile] } })
+    expect(props.addImages).toHaveBeenCalledWith([testFile])
+    expect(fileInput.value).toBe('')
+  })
 })

@@ -14,9 +14,9 @@
  * rows the user can still fill in by hand.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { DiscoveredModelView, IApiClient } from '@deepseek-ai/dsh-api-remotes/client'
+import type { DiscoveredModelView, IApiClient, ModelProbeView } from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { formatCapacity, parseCapacity } from './DeepSeekModelsEditor.tsx'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -42,6 +42,42 @@ function textOf(model: ModelDraft, key: string): string {
 function numberOf(model: ModelDraft, key: string): number | undefined {
   const value = model[key]
   return typeof value === 'number' ? value : undefined
+}
+
+/** Choices presented for one model's declared request modalities. */
+type InputMode = 'inherit' | 'text' | 'text-image'
+
+/** The model's explicit request modalities, or inheritance when it declares none. */
+function inputModeOf(model: ModelDraft): InputMode {
+  const input = model['input']
+  if (!Array.isArray(input) || input.length === 0) return 'inherit'
+  return input.includes('image') ? 'text-image' : 'text'
+}
+
+/** Translate an editor choice into the profile's request-modality field. */
+function inputForMode(mode: InputMode): readonly string[] | undefined {
+  if (mode === 'text-image') return ['text', 'image']
+  if (mode === 'text') return ['text']
+  return undefined
+}
+
+/** One model's local probe state. */
+type ProbeState = { status: 'probing' } | { status: 'done'; result: ModelProbeView } | { status: 'failed'; message: string }
+
+/** Capability conclusions already persisted on a model row. */
+function configuredProbeResult(model: ModelDraft): ModelProbeView {
+  const input = model['input']
+  const text = Array.isArray(input) && input.length > 0
+    ? { status: input.includes('text') ? 'supported' as const : 'unsupported' as const }
+    : { status: 'unknown' as const }
+  const image = Array.isArray(input) && input.length > 0
+    ? { status: input.includes('image') ? 'supported' as const : 'unsupported' as const }
+    : { status: 'unknown' as const }
+  const supportsTools = model['supportsTools']
+  const tools = typeof supportsTools === 'boolean'
+    ? { status: supportsTools ? 'supported' as const : 'unsupported' as const }
+    : { status: 'unknown' as const }
+  return { text, image, tools }
 }
 
 /** What an interrogation needs, taken from the live form. */
@@ -174,6 +210,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // FIELD: a single buffer would be displaced by editing any other field, and
   // the abandoned one would render its stored NaN as the literal `NaN`.
   const [editing, setEditing] = useState<ReadonlyMap<string, string>>(new Map())
+  const [probeStates, setProbeStates] = useState<ReadonlyMap<string, ProbeState>>(new Map())
+  const probed = useRef(new Set<string>())
+  const probing = useRef(new Map<string, AbortController>())
+  const modelsRef = useRef(models)
+  modelsRef.current = models
+
+  useEffect(() => () => {
+    for (const controller of probing.current.values()) controller.abort()
+  }, [])
 
   /** Buffer key for one capacity field; the row half moves when rows do. */
   const bufferKey = (index: number, field: CapacityField): string => `${String(index)}:${field}`
@@ -210,21 +255,65 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const patch = (index: number, next: Record<string, string | number | undefined>): void => {
-    onChange(models.map((model, at) => {
-      if (at !== index) return model
-      // Rebuilt rather than spread over: an emptied optional field has to leave
-      // the profile, not be stored as a value its schema would reject.
-      // Spread first so a field this card does not edit survives; an emptied
-      // optional field is then dropped rather than stored as a value its
-      // schema would reject.
-      const cleared = new Set(
-        Object.entries(next).filter(([, value]) => value === undefined || value === '').map(([key]) => key),
-      )
-      return Object.fromEntries(
-        Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
-      )
-    }))
+  const patched = (source: ModelDraft, next: Record<string, unknown>): ModelDraft => {
+    const cleared = new Set(
+      Object.entries(next).filter(([, value]) => value === undefined || value === '').map(([key]) => key),
+    )
+    return Object.fromEntries(
+      Object.entries({ ...source, ...next }).filter(([key]) => !cleared.has(key)),
+    )
+  }
+
+  const patch = (index: number, next: Record<string, unknown>): void => {
+    const nextModels = modelsRef.current.map((model, at) => at === index ? patched(model, next) : model)
+    modelsRef.current = nextModels
+    onChange(nextModels)
+  }
+
+  const requestProbe = async (modelId: string, force = false): Promise<void> => {
+    const id = modelId.trim()
+    if (id.length === 0 || props.probeBlocked !== undefined || (!force && probed.current.has(id)) || probing.current.has(id)) return
+    const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
+    if (!askable) return
+    const controller = new AbortController()
+    probing.current.set(id, controller)
+    setProbeStates(current => new Map(current).set(id, { status: 'probing' }))
+    try {
+      const response = await api.llm.probeModel({
+        settingsNs: probe.settingsNs,
+        model: id,
+        ...probe.provider === undefined ? {} : { provider: probe.provider },
+        ...probe.baseURL === undefined || probe.baseURL.length === 0 ? {} : { baseURL: probe.baseURL },
+        ...probe.api === undefined ? {} : { api: probe.api },
+        ...probe.apiKey === undefined ? {} : { apiKey: probe.apiKey },
+      }, controller.signal)
+      if (controller.signal.aborted) return
+      if (!response.result.ok) {
+        const error = response.result.error
+        setProbeStates(current => new Map(current).set(id, { status: 'failed', message: error.message }))
+        return
+      }
+      const result = response.result.value
+      probed.current.add(id)
+      setProbeStates(current => new Map(current).set(id, { status: 'done', result }))
+      const nextModels = modelsRef.current.map((model) => {
+        if (textOf(model, 'id').trim() !== id) return model
+        const capabilityPatch: Record<string, unknown> = {}
+        if (result.image.status === 'supported') capabilityPatch.input = ['text', 'image']
+        else if (result.image.status === 'unsupported') capabilityPatch.input = ['text']
+        if (result.tools.status === 'supported') capabilityPatch.supportsTools = true
+        else if (result.tools.status === 'unsupported') capabilityPatch.supportsTools = false
+        return Object.keys(capabilityPatch).length === 0 ? model : patched(model, capabilityPatch)
+      })
+      modelsRef.current = nextModels
+      onChange(nextModels)
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setProbeStates(current => new Map(current).set(id, { status: 'failed', message: messageOf(error) }))
+      }
+    } finally {
+      probing.current.delete(id)
+    }
   }
 
   const fetchModels = async (): Promise<void> => {
@@ -270,16 +359,21 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     /* v8 ignore next -- the dialog only renders with candidates loaded */
     if (candidates === undefined) return
     const byId = new Map(models.map(model => [textOf(model, 'id'), model]))
+    const adopted: string[] = []
     for (const candidate of candidates) {
       if (!picked.has(candidate.id)) continue
       // A row the user already tuned wins over the provider's own numbers.
       // Keyed by id, so a half-typed row whose id is still empty is not a
       // match and the candidate joins as its own row — correct, since a row
       // without an id is not yet a model and the create/apply gates refuse it.
+      if (!byId.has(candidate.id)) adopted.push(candidate.id)
       byId.set(candidate.id, byId.get(candidate.id) ?? adopt(candidate))
     }
-    onChange([...byId.values()])
+    const next = [...byId.values()]
+    modelsRef.current = next
+    onChange(next)
     closePicker()
+    for (const id of adopted) void requestProbe(id)
   }
 
   const toggle = (id: string): void => {
@@ -293,6 +387,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // A route the adapter already describes answers without an endpoint; only a
   // draft with neither has nothing to ask about.
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
+  const badge = (label: string, status: ModelProbeView['text']['status']): ReactNode => (
+    <span
+      className={styles[`probe${status === 'supported' ? 'Supported' : status === 'unsupported' ? 'Unsupported' : 'Unknown'}`]}
+      title={t(status === 'supported' ? 'probeSupported' : status === 'unsupported' ? 'probeUnsupported' : 'probeUnknown')}
+    >
+      <span>{label}</span>
+      <span aria-hidden>{status === 'supported' ? '✓' : status === 'unsupported' ? '×' : '?'}</span>
+    </span>
+  )
   return (
     <section className={styles['modelCatalog']} aria-label={t('models')}>
       <div className={styles['modelListHead']}>
@@ -341,7 +444,18 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
               placeholder={t('modelId')}
               aria-label={`${t('modelId')} ${index + 1}`}
               disabled={disabled}
-              onChange={(event) => { patch(index, { id: event.target.value }) }}
+              onChange={(event) => {
+                const previous = textOf(model, 'id').trim()
+                if (previous.length > 0 && previous !== event.target.value.trim()) probing.current.get(previous)?.abort()
+                patch(index, { id: event.target.value })
+              }}
+              onBlur={(event) => { void requestProbe(event.currentTarget.value) }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  event.currentTarget.blur()
+                }
+              }}
             />
             <input
               className={styles['input']}
@@ -352,6 +466,30 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
               disabled={disabled}
               onChange={(event) => { patch(index, { name: event.target.value === '' ? undefined : event.target.value }) }}
             />
+            {(() => {
+              const state = probeStates.get(textOf(model, 'id').trim())
+              if (state?.status === 'probing') return <span className={styles['probeBusy']}>{t('modelProbing')}</span>
+              if (state?.status === 'failed') return <span className={styles['probeError']} title={state.message}>{t('modelProbeFailed')}</span>
+              const result = state?.status === 'done' ? state.result : configuredProbeResult(model)
+              return (
+                <span className={styles['probeLine']}>
+                  <span className={styles['probeBadges']} aria-label={t('modelProbeResults')}>
+                    {badge(t('probeTextShort'), result.text.status)}
+                    {badge(t('probeImageShort'), result.image.status)}
+                    {badge(t('probeToolsShort'), result.tools.status)}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles['probeButton']}
+                    disabled={disabled || !askable || props.probeBlocked !== undefined}
+                    title={props.probeBlocked === undefined ? t('probeModel') : t(props.probeBlocked)}
+                    onClick={() => { void requestProbe(textOf(model, 'id'), true) }}
+                  >
+                    {state?.status === 'done' ? t('probeModelAgain') : t('probeModel')}
+                  </button>
+                </span>
+              )
+            })()}
             <button
               type="button"
               className={styles['iconButton']}
@@ -369,7 +507,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
               title={t('removeModel')}
               disabled={disabled}
               onClick={() => {
-                onChange(models.filter((_model, at) => at !== index))
+                const removedId = textOf(model, 'id').trim()
+                probing.current.get(removedId)?.abort()
+                const nextModels = modelsRef.current.filter((_model, at) => at !== index)
+                modelsRef.current = nextModels
+                onChange(nextModels)
                 // Both stores are keyed by position, so every row after this
                 // one shifts down and would otherwise inherit its neighbour's
                 // state — a different row's capacities popping open, or its
@@ -417,6 +559,23 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
                     onChange={(event) => { editCapacity(index, 'maxTokens', event.target.value) }}
                   />
                 </label>
+                <label className={styles['modelField']}>
+                  <span className={styles['modelFieldLabel']}>{t('modelInput')}</span>
+                  <select
+                    className={`${styles['input']} ${styles['selectInput']}`}
+                    value={inputModeOf(model)}
+                    aria-label={`${t('modelInput')} ${index + 1}`}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      patch(index, { input: inputForMode(event.target.value as InputMode) })
+                    }}
+                  >
+                    <option value="inherit">{t('modelInputInherit')}</option>
+                    <option value="text">{t('modelInputText')}</option>
+                    <option value="text-image">{t('modelInputTextImage')}</option>
+                  </select>
+                  <span className={styles['modelFieldHint']}>{t('modelInputHint')}</span>
+                </label>
               </div>
             )
             : null}
@@ -426,7 +585,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         type="button"
         className={styles['addModelButton']}
         disabled={disabled}
-        onClick={() => { onChange([...models, { id: '' }]) }}
+        onClick={() => {
+          const nextModels = [...modelsRef.current, { id: '' }]
+          modelsRef.current = nextModels
+          onChange(nextModels)
+        }}
       >
         {t('addModel')}
       </button>

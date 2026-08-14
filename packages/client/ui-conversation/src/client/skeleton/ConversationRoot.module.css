@@ -44,10 +44,43 @@
   pointer-events: none;
 }
 
-/* Blank hero/settling: keep the strict Session header mounted without taking
-   column space; the root-owned scrollport and composer remain below it. */
-.headerHidden {
+/* Blank hero/settling: on desktop the header takes no height; on narrow/mobile
+   viewports it provides the floating top bar with the sidebar toggle. */
+.headerBlank {
+  border-bottom: none;
+}
+
+.headerBlank::after {
   display: none;
+}
+
+@media (min-width: 769px) {
+  .headerBlank {
+    display: none;
+  }
+}
+
+.mobileSidebarToggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.mobileSidebarToggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (max-width: 768px) {
+  .mobileSidebarToggle {
+    display: inline-flex;
+  }
 }
 
 .titleRow {

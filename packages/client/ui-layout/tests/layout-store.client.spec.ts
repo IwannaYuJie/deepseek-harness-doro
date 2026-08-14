@@ -61,6 +61,20 @@ describe('createLayoutStore', () => {
     expect(store.getSnapshot().sidebar).toBe(400)
   })
 
+  it('closeSidebar is idempotent in wide and narrow states', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.closeSidebar()
+    actions.closeSidebar()
+    expect(store.getSnapshot().sidebar).toBe(0)
+
+    actions.setNarrow(true)
+    actions.toggleSidebar()
+    expect(store.getSnapshot().narrowExpanded).toBe(true)
+    actions.closeSidebar()
+    actions.closeSidebar()
+    expect(store.getSnapshot()).toMatchObject({ sidebar: 0, narrow: true, narrowExpanded: false })
+  })
+
   it('crossing the breakpoint drops the override; a same-value setNarrow keeps it', () => {
     const { store, actions } = createLayoutStore().create()
     actions.setNarrow(true)

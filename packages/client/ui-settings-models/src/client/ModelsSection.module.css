@@ -469,6 +469,78 @@
 
 /* Square, label-free affordances: the row's own inputs carry the meaning, so
    the actions stay glyphs and announce themselves through aria-label. */
+.probeBusy,
+.probeError {
+  grid-column: 1 / 3;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.probeError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.probeLine {
+  grid-column: 1 / 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+}
+
+.probeBadges {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.probeButton {
+  border: none;
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.probeButton:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.probeButton:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.probeSupported,
+.probeUnsupported,
+.probeUnknown {
+  padding: 1px 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.probeSupported {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.probeUnsupported {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.probeUnknown {
+  color: var(--dsw-alias-label-dimmed);
+}
+
 .iconButton {
   box-sizing: border-box;
   display: inline-flex;
@@ -516,6 +588,12 @@
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.modelFieldHint {
+  color: var(--dsw-alias-label-dimmed);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .modelEmpty {
@@ -672,4 +750,37 @@ select.input {
   font-family: var(--ds-font-family-code);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .section {
+    max-width: 100%;
+  }
+
+  .rowHead {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .rowActions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid var(--dsw-alias-border-l1);
+  }
+
+  .modelRow {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .modelAdvanced {
+    grid-template-columns: 1fr;
+  }
+
+  .addModelButton {
+    min-width: 100%;
+    justify-content: center;
+  }
 }

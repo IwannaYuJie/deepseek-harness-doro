@@ -448,6 +448,8 @@ export interface ConversationSessionHeaderInjected {
   }
   /** Select a real Session through the runtime navigation owner. */
   open: (sessionId: SessionId) => void
+  /** Toggle the application sidebar on narrow/mobile viewports or collapsed state. */
+  toggleSidebar?: () => void
 }
 
 /**

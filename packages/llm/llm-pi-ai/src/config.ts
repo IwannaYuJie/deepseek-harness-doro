@@ -166,6 +166,8 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Explicit tool-capability conclusions by model id; missing entries remain unknown. */
+  configuredSupportsTools: ReadonlyMap<string, boolean>
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -214,6 +216,7 @@ const modelFields = {
   // materializes `[]` for an absent array, and resolution reads that as "no
   // answer here" so the catalog entry below still applies.
   input: z.array(z.union(MODALITIES)),
+  supportsTools: z.boolean(),
   // The union, not a bare dict: schemastery materializes an absent dict as
   // `{}`, and absent must stay distinguishable — it means "inherit the
   // installed catalog's capability", while `false` disables reasoning.
@@ -358,6 +361,7 @@ export function resolveProfiles(
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog.configuredMaxTokens,
+      configuredSupportsTools: catalog.configuredSupportsTools,
       piProvider: buildProvider({
         provider,
         displayName,

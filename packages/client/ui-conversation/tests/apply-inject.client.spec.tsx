@@ -57,7 +57,7 @@ async function bench() {
     summary: { title: 'R', displayTitle: 'R', cwd: '/proj' },
     session: sessionFake,
   })
-  const layoutFake = { openDetails: vi.fn(), closeDetails: vi.fn() }
+  const layoutFake = { toggleSidebar: vi.fn(), closeSidebar: vi.fn(), openDetails: vi.fn(), closeDetails: vi.fn() }
   runtime.provide('layout', layoutFake)
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.provide('locale', locale)
@@ -191,6 +191,16 @@ describe('conversation slot inject API', () => {
     b.composerApi(ROOT).stop!()
     await new Promise(r => setTimeout(r, 0))
     expect(b.sessionFake.cancel).toHaveBeenCalledTimes(1)
+    await b.runtime.dispose()
+  })
+
+  it('wires the header chrome inject face including toggleSidebar', async () => {
+    const b = await bench()
+    const { injected } = b.conversationHeaderApi(ROOT)
+    expect(typeof injected.open).toBe('function')
+    expect(typeof injected.toggleSidebar).toBe('function')
+    injected.toggleSidebar?.()
+    expect(b.layoutFake.toggleSidebar).toHaveBeenCalledOnce()
     await b.runtime.dispose()
   })
 

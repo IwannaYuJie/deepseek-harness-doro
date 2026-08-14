@@ -305,6 +305,20 @@ describe('AppFrame — narrow-viewport auto-collapse', () => {
     expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
   })
 
+  it('mobile drawer backdrop closes idempotently without a toggle race', () => {
+    frameWidth = 700
+    const { frame, instance, getByRole, queryByRole } = mountFrame()
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.hasAttribute('data-sidebar-drawer-open')).toBe(true)
+    expect(getByRole('button', { name: 'Close sidebar' })).toBeTruthy()
+
+    act(() => { getByRole('button', { name: 'Close sidebar' }).click() })
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+    expect(queryByRole('button', { name: 'Close sidebar' })).toBeNull()
+    act(() => { instance.actions.closeSidebar() })
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+  })
+
   it('a wide-closed preference re-expands at the contract default while narrow', () => {
     frameWidth = 1920
     const { frame, instance } = mountFrame()

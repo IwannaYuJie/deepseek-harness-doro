@@ -213,6 +213,33 @@ export interface LlmModelDiscoveryRequest {
   signal?: AbortSignal
 }
 
+/** Reliable conclusion from one model-capability request. */
+export type LlmCapabilityProbeStatus = 'supported' | 'unsupported' | 'unknown'
+
+/** Result of one isolated capability request. */
+export interface LlmCapabilityProbeResult {
+  /** Supported and unsupported require provider evidence; transient and ambiguous failures stay unknown. */
+  status: LlmCapabilityProbeStatus
+  /** Safe diagnostic for an unknown or unsupported result. */
+  message?: string
+}
+
+/** Draft endpoint facts plus the exact model whose capabilities are tested. */
+export interface LlmModelProbeRequest extends LlmModelDiscoveryRequest {
+  /** Exact model id sent in each probe request. */
+  model: string
+}
+
+/** Independent text-generation, image-input, and tool-call probe conclusions. */
+export interface LlmModelProbeResult {
+  /** Minimal plain-text generation result. */
+  text: LlmCapabilityProbeResult
+  /** Minimal inline-raster input result. */
+  image: LlmCapabilityProbeResult
+  /** Dummy schema result; the named tool is never executed. */
+  tools: LlmCapabilityProbeResult
+}
+
 /**
  * One model an endpoint reports about itself. Every field but the id is
  * optional because most provider listings disclose an id and nothing else;
@@ -241,6 +268,8 @@ export interface LlmModelInfo {
   description?: string
   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
   inputModalities?: readonly ModelModality[]
+  /** Native tool-call support; absent means unknown. */
+  supportsTools?: boolean
 }
 
 /** Provider-owned context capacity for one exact provider/model route. */

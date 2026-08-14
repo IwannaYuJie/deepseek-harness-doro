@@ -111,6 +111,19 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.titleSlotWrap {
+  display: block;
+}
+
+.mobileNavSelect,
+.mobileClose {
+  display: none;
+}
+
+.mobileClose {
+  visibility: hidden;
+}
+
 /* Cell stack (figma 501:29961): gap 4. */
 .navList {
   display: flex;
@@ -223,4 +236,100 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .overlay {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .panel {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    flex-direction: column;
+    margin: 0;
+    border: none;
+    background: var(--dsw-alias-bg-base);
+  }
+
+  .nav {
+    width: 100%;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+    background: var(--dsw-alias-bg-layer-1);
+    flex: none;
+  }
+
+  .navTitle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  }
+
+  .titleSlotWrap {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--dsw-alias-label-primary);
+    flex-shrink: 0;
+  }
+
+  .mobileNavSelect {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    max-width: 220px;
+    height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 8px;
+    background: var(--dsw-alias-interactive-bg);
+    color: var(--dsw-alias-label-primary);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    outline: none;
+  }
+
+  .mobileClose {
+    display: inline-flex;
+    visibility: visible;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 28px;
+    background: transparent;
+    cursor: pointer;
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .mobileClose:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .navList {
+    display: none;
+  }
+
+  .header {
+    display: none;
+  }
+
+  .options {
+    padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+    overflow-y: auto;
+  }
 }
