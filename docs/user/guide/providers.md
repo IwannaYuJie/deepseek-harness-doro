@@ -30,9 +30,9 @@ Under **Model catalog**, choose **Fetch available models** to query the base URL
 
 ### Image input
 
-A model you enter by hand is treated as text-only until it says otherwise, because nothing can ask an endpoint which modalities it accepts. Attaching an image to such a model is refused before it is sent, naming the model.
+When you commit a model ID in **Settings → Models**, the page makes three small provider requests to test text generation, valid PNG input, and a dummy tool call. It writes an image claim only after a successful image request or a capability-specific rejection; authentication, quota, rate-limit, server, timeout, network, and ambiguous failures remain unknown. A model whose image result remains unknown is treated as text-only unless the installed catalog or configuration says otherwise, so attaching an image is refused before it is sent and names the model.
 
-A vision model on a custom provider therefore needs one line. The form has no field for it; add `input` to the model in `$DSH_HOME/settings.yaml`:
+The detected value remains editable in the model's advanced **Input support** field. The same setting can be written as `input` in `$DSH_HOME/settings.yaml`:
 
 ```yaml
 llm-pi-ai:

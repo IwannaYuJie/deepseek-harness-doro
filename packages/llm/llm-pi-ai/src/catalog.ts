@@ -558,6 +558,13 @@ export interface PiAiModelProfile {
    */
   input?: PiAiModality[]
   /**
+   * Native tool-calling capability for this route. Absent keeps the capability
+   * unknown; true records a successful forced dummy call; false records an
+   * explicit provider rejection and makes request dispatch refuse tool schemas
+   * before sending them.
+   */
+  supportsTools?: boolean
+  /**
    * Selectable reasoning efforts. Absent inherits the installed catalog
    * entry's capability (a hand-declared model has none and does not reason);
    * `false` declares a non-reasoning model, which is how a profile strips
@@ -758,6 +765,8 @@ function resolveModelCompat(
 export interface RouteCatalog {
   /** The materialized models in configuration order. */
   models: readonly Model<Api>[]
+  /** Explicit tool-capability conclusions by model id. */
+  configuredSupportsTools: ReadonlyMap<string, boolean>
   /**
    * Per-request output caps this profile explicitly configured, by model id.
    *
@@ -830,6 +839,7 @@ export function resolveRouteModels(request: RouteCatalogRequest): RouteCatalog {
   }
   const seen = new Set<string>()
   const configuredMaxTokens = new Map<string, number>()
+  const configuredSupportsTools = new Map<string, boolean>()
   const models = entries.map((entry) => {
     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
     if (seen.has(entry.id)) invalid(provider, `lists model "${entry.id}" more than once`)
@@ -859,6 +869,7 @@ export function resolveRouteModels(request: RouteCatalogRequest): RouteCatalog {
     // Only a value the profile named is a deployment choice; the catalog's is
     // the model's capability and stays out of request defaults.
     if (entry.maxTokens !== undefined) configuredMaxTokens.set(entry.id, entry.maxTokens)
+    if (entry.supportsTools !== undefined) configuredSupportsTools.set(entry.id, entry.supportsTools)
     return {
       // The installed entry lays the floor, and the fields below override it.
       // Enumerating instead would silently drop every `Model` field this
@@ -889,5 +900,5 @@ export function resolveRouteModels(request: RouteCatalogRequest): RouteCatalog {
     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
       + ` it exists on ${takers.join(', ')}`)
   }
-  return { models, configuredMaxTokens }
+  return { models, configuredMaxTokens, configuredSupportsTools }
 }

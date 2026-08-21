@@ -16,7 +16,7 @@ import { AttachmentError, admitEncodedImages } from '@deepseek-ai/dsh-attachment
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { createUserMessage, freezeMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { errorChain } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, LlmModelDiscoveryRequest, MessageSource } from '@deepseek-ai/dsh-llm'
 import { isAppendSurfaceEvent, isJsonValue } from '@deepseek-ai/dsh-session'
 import type { JsonValue, Session, SessionEvent, SessionEventMap, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
@@ -254,6 +254,26 @@ function paginate(
 }
 
 /** Wrap an ok result echoing the request's rpcId. */
+/** Copy wire draft endpoint facts into an LLM interrogation request. */
+function llmInterrogationRequest(
+  payload: {
+    provider: string | undefined
+    baseURL: string | undefined
+    api: string | undefined
+    apiKey: string | undefined
+  },
+  signal?: AbortSignal,
+): LlmModelDiscoveryRequest {
+  const { provider, baseURL, api, apiKey } = payload
+  return {
+    ...provider === undefined ? {} : { provider },
+    ...baseURL === undefined ? {} : { baseURL },
+    ...api === undefined ? {} : { api },
+    ...apiKey === undefined ? {} : { apiKey },
+    ...signal === undefined ? {} : { signal },
+  }
+}
+
 function ok<T>(request: RpcRequest<unknown>, value: T): RpcResponse<T> {
   return { rpcId: request.rpcId, result: { ok: true, value } }
 }
@@ -3302,13 +3322,10 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       async discoverModels(request, signal) {
         const { settingsNs, provider, baseURL, api, apiKey } = request.payload
         try {
-          const models = await ctx.llm.discoverModels(settingsNs, {
-            ...provider === undefined ? {} : { provider },
-            ...baseURL === undefined ? {} : { baseURL },
-            ...api === undefined ? {} : { api },
-            ...apiKey === undefined ? {} : { apiKey },
-            ...signal === undefined ? {} : { signal },
-          })
+          const models = await ctx.llm.discoverModels(
+            settingsNs,
+            llmInterrogationRequest({ provider, baseURL, api, apiKey }, signal),
+          )
           return ok(request, { models })
         } catch (error: unknown) {
           // Every failure here is the user's next move, not a transport fault:
@@ -3319,6 +3336,23 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             code: 'model-discovery-failed',
             message: error instanceof Error ? error.message : String(error),
             details: { settingsNs, ...baseURL === undefined ? {} : { baseURL } },
+          })
+        }
+      },
+
+      async probeModel(request, signal) {
+        const { settingsNs, model, provider, baseURL, api, apiKey } = request.payload
+        try {
+          const result = await ctx.llm.probeModel(settingsNs, {
+            model,
+            ...llmInterrogationRequest({ provider, baseURL, api, apiKey }, signal),
+          })
+          return ok(request, result)
+        } catch (error: unknown) {
+          return err(request, {
+            code: 'model-probe-failed',
+            message: error instanceof Error ? error.message : String(error),
+            details: { settingsNs, model, ...baseURL === undefined ? {} : { baseURL } },
           })
         }
       },

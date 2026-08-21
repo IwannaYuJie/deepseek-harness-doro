@@ -267,6 +267,7 @@ export function apply(ctx: Context): void {
     inject: (): ConversationSessionHeaderInjected => ({
       views,
       open: (id) => { sessions.open(id) },
+      toggleSidebar: () => { layout.toggleSidebar() },
     }),
   }, ConversationSessionHeader)
 

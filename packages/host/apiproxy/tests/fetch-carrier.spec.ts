@@ -281,6 +281,12 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
       async discoverModels(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { models: [] } } }
       },
+      async probeModel(request) {
+        return {
+          rpcId: request.rpcId,
+          result: { ok: true, value: { text: { status: 'supported' }, image: { status: 'unknown' }, tools: { status: 'unknown' } } },
+        }
+      },
     },
     events: {
       mux: (_request, signal) => stream(muxFrames, signal),

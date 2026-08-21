@@ -996,6 +996,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the advertised models, deduplicated in endpoint order.',
       },
       {
+        signature: 'registerModelProbe( settingsNs: string, probe: (request: LlmModelProbeRequest) => Promise<LlmModelProbeResult>, ): () => void',
+        description: 'Offer isolated capability tests for model drafts owned by one settings namespace. The implementation must leave no session, settings, credential, or tool-execution state behind and must honor `request.signal`.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose drafts this probe serves.' }, { name: 'probe', description: 'tests one exact draft model.' }],
+        returns: 'the disposer that withdraws the offer.',
+      },
+      {
+        signature: 'async probeModel(settingsNs: string, request: LlmModelProbeRequest): Promise<LlmModelProbeResult>',
+        description: 'Test text generation, image input, and tool calling for one draft model. Each result is independent: ambiguous or transient failures stay unknown, so callers can persist only provider-backed conclusions.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose registered probe serves this draft.' }, { name: 'request', description: 'endpoint facts, one-shot credential, and exact model id.' }],
+        returns: 'detached independent capability conclusions.',
+      },
+      {
         signature: 'providerRetryPolicy(provider: string): ResolvedRetryPolicy',
         description: 'Resolve the retry policy captured when one provider route was registered.',
         parameters: [{ name: 'provider', description: 'registered provider route to inspect.' }],
@@ -3606,6 +3618,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LlmCallConfigAdapterDefaults {\n    reasoningEffort?: true;\n    maxTokens?: true;\n}',
   },
   {
+    name: 'LlmCapabilityProbeResult',
+    declaration: 'export interface LlmCapabilityProbeResult {\n    status: LlmCapabilityProbeStatus;\n    message?: string;\n}',
+  },
+  {
+    name: 'LlmCapabilityProbeStatus',
+    declaration: 'export type LlmCapabilityProbeStatus = \'supported\' | \'unsupported\' | \'unknown\';',
+  },
+  {
     name: 'LlmConfigurableProvider',
     declaration: 'export interface LlmConfigurableProvider {\n    provider: string;\n    displayName: string;\n    settingsNs: string;\n    settingsPath: readonly string[];\n    declared?: boolean;\n}',
   },
@@ -3627,7 +3647,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelInfo',
-    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n}',
+    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    supportsTools?: boolean;\n}',
+  },
+  {
+    name: 'LlmModelProbeRequest',
+    declaration: 'export interface LlmModelProbeRequest extends LlmModelDiscoveryRequest {\n    model: string;\n}',
+  },
+  {
+    name: 'LlmModelProbeResult',
+    declaration: 'export interface LlmModelProbeResult {\n    text: LlmCapabilityProbeResult;\n    image: LlmCapabilityProbeResult;\n    tools: LlmCapabilityProbeResult;\n}',
   },
   {
     name: 'LlmModelReasoningInfo',
@@ -3647,7 +3675,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends Service {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>;\n    async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall>;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export class LlmRuntime extends Service {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest): Promise<LlmDiscoveredModel[]>;\n    registerModelProbe(settingsNs: string, probe: (request: LlmModelProbeRequest) => Promise<LlmModelProbeResult>): () => void;\n    async probeModel(settingsNs: string, request: LlmModelProbeRequest): Promise<LlmModelProbeResult>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>;\n    async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall>;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LspHover',

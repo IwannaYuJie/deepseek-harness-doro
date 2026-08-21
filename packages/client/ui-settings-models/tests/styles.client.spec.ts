@@ -89,4 +89,11 @@ describe('ModelsSection theme styles', () => {
     // branch, and a literal here is a single colour for both themes.
     expect(css).not.toMatch(/var\(--dsw-[a-z0-9-]+\s*,\s*(?:#|rgb|rgba|hsl|hsla)/)
   })
+
+  it('declares mobile responsive rules for model rows and add button', () => {
+    expect(css).toContain('@media (max-width: 768px)')
+    expect(css).toContain('.modelRow')
+    expect(css).toContain('.modelAdvanced')
+    expect(css).toContain('.addModelButton')
+  })
 })

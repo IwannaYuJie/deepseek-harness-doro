@@ -45,6 +45,7 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
   const titleId = useId()
+  const closeLabel = renderSlot('settings.close', {})
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -63,7 +64,27 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
       <div className={css.mask} aria-hidden="true" onClick={onClose} />
       <div className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <nav className={css.nav}>
-          <div className={css.navTitle} id={titleId}>{renderSlot('settings.header', {})}</div>
+          <div className={css.navTitle}>
+            <div className={css.titleSlotWrap} id={titleId}>
+              {renderSlot('settings.header', {})}
+            </div>
+            <select
+              className={css.mobileNavSelect}
+              value={active}
+              aria-labelledby={titleId}
+              onChange={(e) => { onSelect(e.target.value) }}
+            >
+              {rows.map(row => (
+                <option key={row.id} value={row.id}>
+                  {row.label}
+                </option>
+              ))}
+            </select>
+            <button type="button" className={css.mobileClose} aria-hidden="true" tabIndex={-1} onClick={onClose}>
+              <IconCloseOutline16 size={16} />
+              <span className={css.hiddenLabel}>{closeLabel}</span>
+            </button>
+          </div>
           <div className={css.navList}>
             {rows.map(row => (
               <button
@@ -84,7 +105,7 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
             <div className={css.actions}>{renderSlot('settings.action', {})}</div>
             <button ref={closeButton} type="button" className={css.close} onClick={onClose}>
               <IconCloseOutline16 size={14} />
-              <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
+              <span className={css.hiddenLabel}>{closeLabel}</span>
             </button>
           </div>
           <div className={css.options}>

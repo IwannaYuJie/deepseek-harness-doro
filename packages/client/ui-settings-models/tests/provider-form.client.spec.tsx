@@ -33,6 +33,7 @@ const PiAiConfig = Schema.object({
       name: Schema.string(),
       contextWindow: Schema.number(),
       maxTokens: Schema.number(),
+      input: Schema.array(Schema.union(['text', 'image'])),
     })),
     reasoning: Schema.union(['off', 'high']),
   })),
@@ -74,6 +75,7 @@ function scriptedFace(options: {
   /** Routes the adapter reports as hand-declared; the rest come back as shipped. */
   declaredRoutes?: readonly string[]
   discover?: ReturnType<typeof vi.fn>
+  probe?: ReturnType<typeof vi.fn>
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
 } = {}) {
@@ -82,6 +84,11 @@ function scriptedFace(options: {
   }
   const namespace = piAiNamespace(providers, options.userProviders ?? providers, options.baseProviders ?? {})
   const discover = options.discover ?? vi.fn(() => Promise.resolve(ok({ models: [] })))
+  const probe = options.probe ?? vi.fn(() => Promise.resolve(ok({
+    text: { status: 'supported' as const },
+    image: { status: 'unknown' as const },
+    tools: { status: 'unknown' as const },
+  })))
   const mutate = options.mutate ?? vi.fn(() => Promise.resolve(ok(namespace)))
   const set = options.set ?? vi.fn(() => Promise.resolve(ok({})))
   const face = {
@@ -98,6 +105,7 @@ function scriptedFace(options: {
       }))),
       models: vi.fn(() => Promise.resolve(ok({ groups: [], failures: [] }))),
       discoverModels: discover,
+      probeModel: probe,
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(ok({ writable: true, namespaces: [namespace] }))),
@@ -113,7 +121,7 @@ function scriptedFace(options: {
       unset: vi.fn(),
     },
   }
-  return { face, discover, mutate, set, namespace }
+  return { face, discover, probe, mutate, set, namespace }
 }
 
 type WireFace = ConstructorParameters<typeof ModelsSettingsStore>[0]
@@ -215,6 +223,162 @@ describe('model list editing', () => {
       expectedRevision: 3,
       ops: [{ op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'acme-large', contextWindow: 65_536 }] }],
     })
+  })
+
+  it('shows persisted capability conclusions before a model is probed in this mount', async () => {
+    await mountSection({
+      providers: {
+        openai: {
+          baseURL: 'https://proxy.example/v1',
+          models: [{ id: 'vision-tools', input: ['text', 'image'], supportsTools: true }],
+        },
+      },
+    })
+    openEditor('openai')
+
+    const badges = screen.getByLabelText(en.modelProbeResults)
+    expect(badges.textContent).toContain(`${en.probeImageShort}✓`)
+    expect(badges.textContent).toContain(`${en.probeToolsShort}✓`)
+    expect(badges.textContent).toContain(`${en.probeTextShort}✓`)
+  })
+
+  it('tests an existing model on demand and persists its reliable conclusions', async () => {
+    const probe = vi.fn(() => Promise.resolve(ok({
+      text: { status: 'supported' as const },
+      image: { status: 'supported' as const },
+      tools: { status: 'supported' as const },
+    })))
+    const { mutate } = await mountSection({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'existing-model' }] } },
+      probe,
+    })
+    openEditor('openai')
+
+    fireEvent.click(screen.getByRole('button', { name: en.probeModel }))
+    await waitFor(() => { expect(probe).toHaveBeenCalledTimes(1) })
+    expect(screen.getByRole('button', { name: en.probeModelAgain })).toBeTruthy()
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{
+        op: 'set',
+        path: ['providers', 'openai', 'models'],
+        value: [{ id: 'existing-model', input: ['text', 'image'], supportsTools: true }],
+      }],
+    })
+  })
+
+  it('probes a committed model id once and persists reliable image and tool results', async () => {
+    const probe = vi.fn((_req?: unknown) => Promise.resolve(ok({
+      text: { status: 'supported' as const },
+      image: { status: 'supported' as const },
+      tools: { status: 'supported' as const },
+    })))
+    const { mutate } = await mountSection({ probe })
+    openEditor('openai')
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    const id = screen.getByLabelText(`${en.modelId} 1`)
+
+    fireEvent.change(id, { target: { value: 'vision-tools' } })
+    expect(probe).not.toHaveBeenCalled()
+    fireEvent.blur(id)
+
+    await waitFor(() => { expect(probe).toHaveBeenCalledTimes(1) })
+    expect(probe.mock.calls[0]?.[0]).toMatchObject({ model: 'vision-tools', baseURL: 'https://proxy.example/v1' })
+    await screen.findByLabelText(en.modelProbeResults)
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{
+        op: 'set',
+        path: ['providers', 'openai', 'models'],
+        value: [{ id: 'vision-tools', input: ['text', 'image'], supportsTools: true }],
+      }],
+    })
+  })
+
+  it('shows a failed probe diagnostic without changing the model capabilities', async () => {
+    const probe = vi.fn(() => Promise.resolve(fail(
+      'the endpoint refused the capability probe',
+      'model-probe-failed',
+    )))
+    await mountSection({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'existing-model' }] } },
+      probe,
+    })
+    openEditor('openai')
+
+    fireEvent.click(screen.getByRole('button', { name: en.probeModel }))
+    const diagnostic = await screen.findByText(en.modelProbeFailed)
+    expect(diagnostic.getAttribute('title')).toBe('the endpoint refused the capability probe')
+    expect(screen.queryByLabelText(en.modelProbeResults)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
+    expect(screen.getByLabelText(`${en.modelInput} 1`)).toHaveProperty('value', 'inherit')
+  })
+
+  it('adopts multiple models in batch and applies concurrent probe results without dropping capabilities across sibling rows', async () => {
+    const discover = vi.fn(() => Promise.resolve(ok({
+      models: [{ id: 'batch-vision' }, { id: 'batch-tools' }],
+    })))
+    const probe = vi.fn((probeRequest: { model: string }) => {
+      if (probeRequest.model === 'batch-vision') {
+        return Promise.resolve(ok({
+          text: { status: 'supported' as const },
+          image: { status: 'supported' as const },
+          tools: { status: 'unsupported' as const },
+        }))
+      }
+      return Promise.resolve(ok({
+        text: { status: 'supported' as const },
+        image: { status: 'unsupported' as const },
+        tools: { status: 'supported' as const },
+      }))
+    })
+    const { mutate } = await mountSection({ discover, probe })
+    openEditor('openai')
+
+    fireEvent.click(screen.getByText(en.fetchModels))
+    await screen.findByText(en.fetchTitle)
+    fireEvent.click(screen.getByText(en.fetchAdopt))
+
+    await waitFor(() => { expect(probe).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{
+        op: 'set',
+        path: ['providers', 'openai', 'models'],
+        value: [
+          { id: 'batch-vision', input: ['text', 'image'], supportsTools: false },
+          { id: 'batch-tools', input: ['text'], supportsTools: true },
+        ],
+      }],
+    })
+  })
+
+  it('declares image input for a custom vision model and can restore inheritance', async () => {
+    const { mutate } = await mountSection({
+      providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'vision-preview' }] } },
+    })
+    openEditor('openai')
+    expandModel(1)
+
+    const input = screen.getByLabelText<HTMLSelectElement>(`${en.modelInput} 1`)
+    expect(input.value).toBe('inherit')
+    fireEvent.change(input, { target: { value: 'text-image' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{
+        op: 'set',
+        path: ['providers', 'openai', 'models'],
+        value: [{ id: 'vision-preview', input: ['text', 'image'] }],
+      }],
+    })
+
+    expect(input.value).toBe('text-image')
   })
 
   it('names a duplicate model id in the edit flow too', async () => {
